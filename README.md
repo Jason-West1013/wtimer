@@ -3,7 +3,8 @@
 A terminal countdown timer built for workout rest periods.
 
 Big ASCII digits, keyboard controls, and an audible + desktop notification alert
-when time runs out. Zero config — just type a time and go.
+when time runs out. Fully configurable — customize colors, alerts, and alarm duration
+via CLI or an in-app settings menu.
 
 ```
 $ wtimer 1:30
@@ -53,35 +54,50 @@ wtimer -h        # show help
 | `r`         | Reset to full time        |
 | `+` or `=`  | Add 15 seconds            |
 | `-` or `_`  | Subtract 15 seconds       |
+| `s`         | Open settings menu        |
 | `q` / `Esc` | Quit                      |
 | `Ctrl-C`    | Quit                      |
 
-## Alert on finish
+## Configuration
 
-When the countdown reaches zero, `wtimer` will:
+Config is persisted to `~/.config/wtimer/config.toml` and can be edited three ways:
 
-1. Play an audio alert (via `pw-play` or `paplay`)
-2. Pop a desktop notification via `notify-send`
-3. Emit a terminal bell as a guaranteed fallback
-
-### Custom sound
-
-Set the `WTIMER_SOUND` environment variable to any `.oga`, `.wav`, or `.ogg` file:
+### CLI config commands
 
 ```bash
-WTIMER_SOUND=/path/to/your/beep.wav wtimer 90s
+wtimer config                               # show current config
+wtimer config set color green               # change digit color theme
+wtimer config set sound-duration 15         # alarm plays for 15 seconds
+wtimer config set sound-enabled false       # disable sound alert
+wtimer config set notification-enabled off  # disable notifications
+wtimer config set sound-file /path/to/beep.wav
+wtimer config reset                         # restore defaults
 ```
 
-Default: `/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga`
+### Settings menu (in-app)
+
+Press `s` while the timer runs to open the settings overlay. Navigate with `↑↓`, toggle/change values with `←→` or `space`, edit the sound file path with `↵`, and press `Esc` to save and close.
+
+### Config options
+
+| Option | Values | Default |
+|--------|--------|---------|
+| `color` | white, green, blue, cyan, magenta, yellow | white |
+| `sound-enabled` | true / false | true |
+| `sound-file` | path to `.oga` / `.wav` / `.ogg` | system alarm sound |
+| `sound-duration` | seconds the alarm plays | 10 |
+| `notification-enabled` | true / false | true |
+
+**Note:** Urgency colors (yellow at 10s, red at 5s) always override the chosen theme color so the final seconds stand out.
 
 ## Dependencies
 
-Runtime (optional — the timer works without them, alerts degrade gracefully):
+**Optional at runtime** — the timer works without them; alerts degrade gracefully:
 
 - **`pw-play`** or **`paplay`** — for audio alerts (PipeWire / PulseAudio)
 - **`notify-send`** — for desktop notifications (`libnotify`)
 
-These are installed by default on most Fedora / GNOME desktops.
+These are installed by default on most Fedora / GNOME desktops. If either is missing, the timer still works — just without that alert type.
 
 ## Development
 
