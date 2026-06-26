@@ -1,13 +1,12 @@
 mod alert;
 mod cli;
+mod config;
 mod digits;
+mod settings;
 mod timer;
 mod ui;
 
-use std::{
-    io,
-    time::Duration,
-};
+use std::{io, time::Duration};
 
 use crossterm::{
     event::{self, Event, KeyCode, KeyModifiers},
@@ -16,47 +15,104 @@ use crossterm::{
 };
 use ratatui::{backend::CrosstermBackend, Terminal};
 
-use cli::USAGE;
+use cli::{Command, ConfigSubcommand, USAGE};
+use config::Config;
+use settings::{
+    AppMode, SettingsState, ITEM_COLOR, ITEM_NOTIFY_ENABLED, ITEM_SOUND_DURATION,
+    ITEM_SOUND_ENABLED, ITEM_SOUND_FILE,
+};
 use timer::Timer;
 
 fn main() {
-    // --- Argument parsing ---
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
-        print!("{USAGE}");
-        std::process::exit(if args.is_empty() { 1 } else { 0 });
-    }
-
-    let duration = match cli::parse_duration(&args[0]) {
-        Ok(d) if d.is_zero() => {
-            eprintln!("error: Duration must be greater than zero.");
-            eprintln!("{USAGE}");
-            std::process::exit(1);
-        }
-        Ok(d) => d,
+    let command = match cli::parse_args(&args) {
+        Ok(cmd) => cmd,
         Err(e) => {
+            // No args → show usage without calling it an error.
+            if args.is_empty() {
+                print!("{USAGE}");
+                std::process::exit(1);
+            }
             eprintln!("error: {e}");
             eprintln!("{USAGE}");
             std::process::exit(1);
         }
     };
 
-    if let Err(e) = run(duration) {
-        eprintln!("error: {e}");
-        std::process::exit(1);
+    match command {
+        Command::Help => {
+            print!("{USAGE}");
+        }
+
+        Command::Config(sub) => {
+            handle_config_command(sub);
+        }
+
+        Command::Run(duration) => {
+            if duration.is_zero() {
+                eprintln!("error: Duration must be greater than zero.");
+                std::process::exit(1);
+            }
+            let config = Config::load();
+            if let Err(e) = run(duration, config) {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        }
     }
 }
 
-fn run(duration: Duration) -> io::Result<()> {
-    // Set up the terminal. The panic hook below ensures we restore it even on
-    // a crash, so the shell is never left in raw mode.
+// ─── Config subcommand handler ───────────────────────────────────────────────
+
+fn handle_config_command(sub: ConfigSubcommand) {
+    let path = Config::config_path();
+
+    match sub {
+        ConfigSubcommand::Show => {
+            let cfg = Config::load();
+            println!("Config file: {}", path.display());
+            println!();
+            match toml::to_string_pretty(&cfg) {
+                Ok(s) => print!("{s}"),
+                Err(e) => eprintln!("error serializing config: {e}"),
+            }
+        }
+
+        ConfigSubcommand::Set { key, value } => {
+            let mut cfg = Config::load();
+            if let Err(e) = cfg.apply_set(&key, &value) {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+            if let Err(e) = cfg.save() {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+            println!("Saved: {key} = {value}");
+            println!("Config file: {}", path.display());
+        }
+
+        ConfigSubcommand::Reset => {
+            if let Err(e) = Config::default().save() {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+            println!("Config reset to defaults.");
+            println!("Config file: {}", path.display());
+        }
+    }
+}
+
+// ─── Terminal setup / teardown ───────────────────────────────────────────────
+
+fn run(duration: Duration, config: Config) -> io::Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
 
-    // Install a panic hook that restores the terminal before printing the panic
-    // message. Without this, a bug would leave the shell in raw mode.
+    // Panic hook: restore the terminal before printing the panic message.
+    // Without this, a crash leaves the shell permanently in raw mode.
     let original_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = disable_raw_mode();
@@ -67,9 +123,8 @@ fn run(duration: Duration) -> io::Result<()> {
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)?;
 
-    let result = event_loop(&mut terminal, duration);
+    let result = event_loop(&mut terminal, duration, config);
 
-    // Always restore the terminal before returning, regardless of result.
     let _ = disable_raw_mode();
     let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
     terminal.show_cursor()?;
@@ -77,56 +132,179 @@ fn run(duration: Duration) -> io::Result<()> {
     result
 }
 
+// ─── Main event loop ─────────────────────────────────────────────────────────
+
 fn event_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     duration: Duration,
+    mut config: Config,
 ) -> io::Result<()> {
     let mut timer = Timer::new(duration);
+    let mut mode = AppMode::Timer;
+    let mut settings = SettingsState::new();
 
     loop {
-        terminal.draw(|frame| ui::draw(frame, &timer))?;
+        // Draw the current frame. The settings overlay paints on top of the
+        // timer view when in Settings mode.
+        terminal.draw(|frame| {
+            ui::draw(frame, &timer, &config);
+            if matches!(mode, AppMode::Settings) {
+                ui::draw_settings(frame, &settings, &config);
+            }
+        })?;
 
-        // Fire the alert exactly once when the timer first reaches zero.
+        // Fire the alert exactly once the first time the countdown hits zero.
         if timer.is_finished() && !timer.finished_fired {
             timer.finished_fired = true;
-            alert::fire();
+            alert::fire(&config.alert);
         }
 
-        // Poll for key events; redraw roughly 10x per second.
-        if event::poll(Duration::from_millis(100))? {
-            if let Event::Key(key) = event::read()? {
-                // Ctrl-C always exits.
-                if key.modifiers.contains(KeyModifiers::CONTROL)
-                    && key.code == KeyCode::Char('c')
-                {
-                    break;
-                }
+        if !event::poll(Duration::from_millis(100))? {
+            continue;
+        }
 
-                match key.code {
-                    KeyCode::Char('q') | KeyCode::Esc => break,
+        let Event::Key(key) = event::read()? else {
+            continue;
+        };
 
-                    KeyCode::Char(' ') => {
-                        // After finishing, spacebar exits (same as q).
-                        if timer.is_finished() {
-                            break;
-                        }
-                        timer.toggle_pause();
-                    }
+        // Ctrl-C exits from any mode.
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            break;
+        }
 
-                    KeyCode::Char('r') => timer.reset(),
-
-                    KeyCode::Char('+') | KeyCode::Char('=') => timer.add_secs(15),
-
-                    KeyCode::Char('-') | KeyCode::Char('_') => timer.sub_secs(15),
-
-                    // Any key exits the "DONE" screen.
-                    _ if timer.is_finished() => break,
-
-                    _ => {}
-                }
-            }
+        let should_quit = match mode {
+            AppMode::Timer => handle_timer_key(key.code, &mut timer, &mut mode, &mut settings),
+            AppMode::Settings => handle_settings_key(key.code, &mut settings, &mut config, &mut mode),
+        };
+        if should_quit {
+            break;
         }
     }
 
     Ok(())
+}
+
+// ─── Key handlers ────────────────────────────────────────────────────────────
+
+/// Returns `true` when the caller should exit the main loop.
+fn handle_timer_key(
+    code: KeyCode,
+    timer: &mut Timer,
+    mode: &mut AppMode,
+    settings: &mut SettingsState,
+) -> bool {
+    match code {
+        KeyCode::Char('q') | KeyCode::Esc => return true,
+
+        KeyCode::Char('s') => {
+            *mode = AppMode::Settings;
+            *settings = SettingsState::new();
+        }
+
+        KeyCode::Char(' ') => {
+            // After finishing, any key (including space) exits.
+            if timer.is_finished() {
+                return true;
+            }
+            timer.toggle_pause();
+        }
+
+        KeyCode::Char('r') => timer.reset(),
+        KeyCode::Char('+') | KeyCode::Char('=') => timer.add_secs(15),
+        KeyCode::Char('-') | KeyCode::Char('_') => timer.sub_secs(15),
+
+        // Any other key exits the DONE screen.
+        _ if timer.is_finished() => return true,
+
+        _ => {}
+    }
+    false
+}
+
+/// Returns `true` when the caller should exit the main loop.
+fn handle_settings_key(
+    code: KeyCode,
+    state: &mut SettingsState,
+    config: &mut Config,
+    mode: &mut AppMode,
+) -> bool {
+    // ── Text-edit mode (sound file path) ─────────────────────────────────────
+    if state.edit_mode {
+        match code {
+            KeyCode::Enter => {
+                // Confirm: write the buffer back to config.
+                config.alert.sound_file = state.edit_buffer.clone();
+                state.edit_mode = false;
+            }
+            KeyCode::Esc => {
+                // Cancel: discard the buffer.
+                state.edit_mode = false;
+            }
+            KeyCode::Backspace => {
+                state.edit_buffer.pop();
+            }
+            KeyCode::Char(c) => {
+                state.edit_buffer.push(c);
+            }
+            _ => {}
+        }
+        return false;
+    }
+
+    // ── Normal settings navigation ────────────────────────────────────────────
+    match code {
+        KeyCode::Esc => {
+            // Close settings and persist any changes.
+            if let Err(e) = config.save() {
+                // Non-fatal: the in-memory changes are still active for this
+                // session; we just warn and continue.
+                eprintln!("warn: could not save config: {e}");
+            }
+            *mode = AppMode::Timer;
+        }
+
+        KeyCode::Up | KeyCode::Char('k') => state.move_up(),
+        KeyCode::Down | KeyCode::Char('j') => state.move_down(),
+
+        KeyCode::Left | KeyCode::Char('h') => match state.selected {
+            ITEM_COLOR => config.colors.theme = config.colors.theme.prev(),
+            ITEM_SOUND_DURATION => {
+                config.alert.sound_duration_secs =
+                    config.alert.sound_duration_secs.saturating_sub(5);
+            }
+            ITEM_SOUND_ENABLED => config.alert.sound_enabled = !config.alert.sound_enabled,
+            ITEM_NOTIFY_ENABLED => {
+                config.alert.notification_enabled = !config.alert.notification_enabled;
+            }
+            _ => {}
+        },
+
+        KeyCode::Right | KeyCode::Char('l') => match state.selected {
+            ITEM_COLOR => config.colors.theme = config.colors.theme.next(),
+            ITEM_SOUND_DURATION => config.alert.sound_duration_secs += 5,
+            ITEM_SOUND_ENABLED => config.alert.sound_enabled = !config.alert.sound_enabled,
+            ITEM_NOTIFY_ENABLED => {
+                config.alert.notification_enabled = !config.alert.notification_enabled;
+            }
+            _ => {}
+        },
+
+        KeyCode::Char(' ') | KeyCode::Enter => match state.selected {
+            ITEM_COLOR => config.colors.theme = config.colors.theme.next(),
+            ITEM_SOUND_ENABLED => config.alert.sound_enabled = !config.alert.sound_enabled,
+            ITEM_SOUND_FILE => {
+                // Enter edit mode, pre-filling with the current path.
+                state.edit_buffer = config.alert.sound_file.clone();
+                state.edit_mode = true;
+            }
+            ITEM_SOUND_DURATION => config.alert.sound_duration_secs += 5,
+            ITEM_NOTIFY_ENABLED => {
+                config.alert.notification_enabled = !config.alert.notification_enabled;
+            }
+            _ => {}
+        },
+
+        _ => {}
+    }
+    false
 }

@@ -2,6 +2,7 @@ use std::time::Duration;
 
 pub const USAGE: &str = "\
 Usage: wtimer <duration>
+       wtimer config [show | set <key> <value> | reset]
 
 Duration formats:
   90         bare seconds
@@ -16,21 +17,82 @@ Controls while running:
   r          reset to full time
   +          add 15 seconds
   -          subtract 15 seconds
+  s          open settings menu
   q / Esc    quit
+
+Config keys (use with `wtimer config set`):
+  color                 digit color: white, green, blue, cyan, magenta, yellow
+  sound-enabled         true/false
+  sound-file            path to a .oga/.wav/.ogg file
+  sound-duration        seconds the alarm plays before stopping (default: 10)
+  notification-enabled  true/false
 
 Options:
   -h, --help   Show this help message
-
-Environment:
-  WTIMER_SOUND   Path to a .oga/.wav/.ogg sound file played on finish
-                 (default: /usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga)
 
 Examples:
   wtimer 90s
   wtimer 1:30
   wtimer 5m
-  wtimer 1h30m
+  wtimer config
+  wtimer config set color green
+  wtimer config set sound-duration 15
+  wtimer config set sound-enabled false
+  wtimer config reset
 ";
+
+// ─── Command enum ─────────────────────────────────────────────────────────────
+
+/// Top-level command parsed from CLI arguments.
+pub enum Command {
+    /// Start the countdown timer with the given duration.
+    Run(Duration),
+    /// Inspect or modify the persisted config file.
+    Config(ConfigSubcommand),
+    /// Print help and exit.
+    Help,
+}
+
+pub enum ConfigSubcommand {
+    /// Print the current config to stdout.
+    Show,
+    /// Set a single config key to a value, then save.
+    Set { key: String, value: String },
+    /// Reset config to defaults.
+    Reset,
+}
+
+/// Parse `std::env::args().skip(1)` into a `Command`.
+pub fn parse_args(args: &[String]) -> Result<Command, String> {
+    match args.first().map(String::as_str) {
+        None => Err("No arguments provided.".into()),
+        Some("-h") | Some("--help") => Ok(Command::Help),
+        Some("config") => parse_config_subcommand(&args[1..]),
+        Some(arg) => {
+            let d = parse_duration(arg)?;
+            Ok(Command::Run(d))
+        }
+    }
+}
+
+fn parse_config_subcommand(args: &[String]) -> Result<Command, String> {
+    match args.first().map(String::as_str) {
+        None | Some("show") => Ok(Command::Config(ConfigSubcommand::Show)),
+        Some("reset") => Ok(Command::Config(ConfigSubcommand::Reset)),
+        Some("set") => {
+            if args.len() < 3 {
+                return Err("Usage: wtimer config set <key> <value>".into());
+            }
+            Ok(Command::Config(ConfigSubcommand::Set {
+                key: args[1].clone(),
+                value: args[2].clone(),
+            }))
+        }
+        Some(unknown) => Err(format!(
+            "Unknown config subcommand '{unknown}'. Use: show, set, reset"
+        )),
+    }
+}
 
 /// Parse a human-friendly duration string into a `Duration`.
 ///
