@@ -41,9 +41,6 @@ Examples:
   wtimer config reset
 ";
 
-// ─── Command enum ─────────────────────────────────────────────────────────────
-
-/// Top-level command parsed from CLI arguments.
 pub enum Command {
     /// Start the countdown timer with the given duration.
     Run(Duration),
@@ -94,12 +91,6 @@ fn parse_config_subcommand(args: &[String]) -> Result<Command, String> {
     }
 }
 
-/// Parse a human-friendly duration string into a `Duration`.
-///
-/// Accepts:
-/// - Bare seconds:    `90`
-/// - Unit suffixes:   `90s`, `5m`, `2h`, `1m30s`, `1h20m30s`
-/// - Clock notation:  `MM:SS` or `HH:MM:SS`
 pub fn parse_duration(input: &str) -> Result<Duration, String> {
     let s = input.trim();
     if s.is_empty() {
@@ -143,7 +134,6 @@ fn parse_clock(s: &str) -> Result<Duration, String> {
 }
 
 fn parse_units(s: &str) -> Result<Duration, String> {
-    // If there are no letters, treat the whole thing as bare seconds.
     if s.chars().all(|c| c.is_ascii_digit()) {
         let secs = parse_u64(s, "seconds")?;
         return Ok(Duration::from_secs(secs));
@@ -152,9 +142,7 @@ fn parse_units(s: &str) -> Result<Duration, String> {
     let mut total_secs: u64 = 0;
     let mut remaining = s;
 
-    // Walk through the string consuming (digits)(unit) pairs.
     while !remaining.is_empty() {
-        // Read digits.
         let digit_end = remaining
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(remaining.len());
@@ -168,7 +156,6 @@ fn parse_units(s: &str) -> Result<Duration, String> {
         let value = parse_u64(&remaining[..digit_end], "value")?;
         remaining = &remaining[digit_end..];
 
-        // Read a single unit character.
         let unit = remaining.chars().next().ok_or_else(|| {
             format!(
                 "Expected a unit (h/m/s) after the number in '{}'. \

@@ -63,8 +63,6 @@ fn main() {
     }
 }
 
-// ─── Config subcommand handler ───────────────────────────────────────────────
-
 fn handle_config_command(sub: ConfigSubcommand) {
     let path = Config::config_path();
 
@@ -104,15 +102,11 @@ fn handle_config_command(sub: ConfigSubcommand) {
     }
 }
 
-// ─── Terminal setup / teardown ───────────────────────────────────────────────
-
 fn run(duration: Duration, config: Config) -> io::Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
 
-    // Panic hook: restore the terminal before printing the panic message.
-    // Without this, a crash leaves the shell permanently in raw mode.
     let original_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = disable_raw_mode();
@@ -132,8 +126,6 @@ fn run(duration: Duration, config: Config) -> io::Result<()> {
     result
 }
 
-// ─── Main event loop ─────────────────────────────────────────────────────────
-
 fn event_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     duration: Duration,
@@ -144,8 +136,6 @@ fn event_loop(
     let mut settings = SettingsState::new();
 
     loop {
-        // Draw the current frame. The settings overlay paints on top of the
-        // timer view when in Settings mode.
         terminal.draw(|frame| {
             ui::draw(frame, &timer, &config);
             if matches!(mode, AppMode::Settings) {
@@ -153,7 +143,6 @@ fn event_loop(
             }
         })?;
 
-        // Fire the alert exactly once the first time the countdown hits zero.
         if timer.is_finished() && !timer.finished_fired {
             timer.finished_fired = true;
             alert::fire(&config.alert);
@@ -167,7 +156,6 @@ fn event_loop(
             continue;
         };
 
-        // Ctrl-C exits from any mode.
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             break;
         }
@@ -184,9 +172,6 @@ fn event_loop(
     Ok(())
 }
 
-// ─── Key handlers ────────────────────────────────────────────────────────────
-
-/// Returns `true` when the caller should exit the main loop.
 fn handle_timer_key(
     code: KeyCode,
     timer: &mut Timer,
@@ -221,23 +206,19 @@ fn handle_timer_key(
     false
 }
 
-/// Returns `true` when the caller should exit the main loop.
 fn handle_settings_key(
     code: KeyCode,
     state: &mut SettingsState,
     config: &mut Config,
     mode: &mut AppMode,
 ) -> bool {
-    // ── Text-edit mode (sound file path) ─────────────────────────────────────
     if state.edit_mode {
         match code {
             KeyCode::Enter => {
-                // Confirm: write the buffer back to config.
                 config.alert.sound_file = state.edit_buffer.clone();
                 state.edit_mode = false;
             }
             KeyCode::Esc => {
-                // Cancel: discard the buffer.
                 state.edit_mode = false;
             }
             KeyCode::Backspace => {
@@ -251,13 +232,9 @@ fn handle_settings_key(
         return false;
     }
 
-    // ── Normal settings navigation ────────────────────────────────────────────
     match code {
         KeyCode::Esc => {
-            // Close settings and persist any changes.
             if let Err(e) = config.save() {
-                // Non-fatal: the in-memory changes are still active for this
-                // session; we just warn and continue.
                 eprintln!("warn: could not save config: {e}");
             }
             *mode = AppMode::Timer;

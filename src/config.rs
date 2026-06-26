@@ -4,10 +4,7 @@ use std::{fs, path::PathBuf};
 const DEFAULT_SOUND: &str =
     "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga";
 
-// ─── Color theme ─────────────────────────────────────────────────────────────
-
-/// The base color used for the countdown digits in normal (non-urgent) state.
-/// The last-10s yellow and last-5s red urgency colors always override this.
+/// Base color for countdown digits; urgency colors (yellow at 10s, red at 5s) override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ColorTheme {
@@ -78,25 +75,18 @@ impl ColorTheme {
     }
 }
 
-// ─── Config sections ─────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ColorsConfig {
-    /// Base digit color when time is not in the urgency zone.
     pub theme: ColorTheme,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AlertConfig {
-    /// Whether to play a sound when the timer finishes.
     pub sound_enabled: bool,
-    /// Path to the sound file to play.
     pub sound_file: String,
-    /// How many seconds to keep the alarm sound looping before stopping.
     pub sound_duration_secs: u64,
-    /// Whether to send a desktop notification when the timer finishes.
     pub notification_enabled: bool,
 }
 
@@ -135,10 +125,7 @@ impl Default for Config {
     }
 }
 
-// ─── Load / save ─────────────────────────────────────────────────────────────
-
 impl Config {
-    /// Returns `~/.config/wtimer/config.toml` (respects `$XDG_CONFIG_HOME`).
     pub fn config_path() -> PathBuf {
         dirs::config_dir()
             .unwrap_or_else(|| {
@@ -148,7 +135,6 @@ impl Config {
             .join("config.toml")
     }
 
-    /// Load config from disk; falls back to defaults on any error.
     pub fn load() -> Self {
         let path = Self::config_path();
         if !path.exists() {
@@ -170,7 +156,6 @@ impl Config {
         }
     }
 
-    /// Serialize and write config to disk, creating the directory if needed.
     pub fn save(&self) -> Result<(), String> {
         let path = Self::config_path();
         if let Some(parent) = path.parent() {
@@ -184,7 +169,6 @@ impl Config {
         Ok(())
     }
 
-    /// Apply a `key value` pair from the CLI (`wtimer config set <key> <value>`).
     pub fn apply_set(&mut self, key: &str, value: &str) -> Result<(), String> {
         match key {
             "color" | "colors.theme" => {
