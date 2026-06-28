@@ -29,7 +29,6 @@ fn main() {
     let command = match cli::parse_args(&args) {
         Ok(cmd) => cmd,
         Err(e) => {
-            // No args → show usage without calling it an error.
             if args.is_empty() {
                 print!("{USAGE}");
                 std::process::exit(1);
@@ -187,7 +186,6 @@ fn handle_timer_key(
         }
 
         KeyCode::Char(' ') => {
-            // After finishing, any key (including space) exits.
             if timer.is_finished() {
                 return true;
             }
@@ -198,7 +196,6 @@ fn handle_timer_key(
         KeyCode::Char('+') | KeyCode::Char('=') => timer.add_secs(15),
         KeyCode::Char('-') | KeyCode::Char('_') => timer.sub_secs(15),
 
-        // Any other key exits the DONE screen.
         _ if timer.is_finished() => return true,
 
         _ => {}

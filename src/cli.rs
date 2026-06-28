@@ -42,24 +42,17 @@ Examples:
 ";
 
 pub enum Command {
-    /// Start the countdown timer with the given duration.
     Run(Duration),
-    /// Inspect or modify the persisted config file.
     Config(ConfigSubcommand),
-    /// Print help and exit.
     Help,
 }
 
 pub enum ConfigSubcommand {
-    /// Print the current config to stdout.
     Show,
-    /// Set a single config key to a value, then save.
     Set { key: String, value: String },
-    /// Reset config to defaults.
     Reset,
 }
 
-/// Parse `std::env::args().skip(1)` into a `Command`.
 pub fn parse_args(args: &[String]) -> Result<Command, String> {
     match args.first().map(String::as_str) {
         None => Err("No arguments provided.".into()),
@@ -97,12 +90,10 @@ pub fn parse_duration(input: &str) -> Result<Duration, String> {
         return Err("Duration cannot be empty.".into());
     }
 
-    // Try clock form first: [H+:]MM:SS
     if s.contains(':') {
         return parse_clock(s);
     }
 
-    // Try unit-suffix form or bare integer.
     parse_units(s)
 }
 
@@ -236,7 +227,6 @@ mod tests {
 
     #[test]
     fn clock_zero() {
-        // Zero is technically valid to parse; the caller decides if it's useful.
         assert_eq!(parse_duration("0:00").unwrap(), secs(0));
     }
 

@@ -2,10 +2,7 @@ use std::time::{Duration, Instant};
 
 pub struct Timer {
     pub total: Duration,
-    // When the timer is running, this is the Instant::now() at start (adjusted
-    // for any time spent paused). When paused, it's None.
     running_since: Option<Instant>,
-    // Accumulated elapsed time from all completed running intervals.
     elapsed_accumulated: Duration,
     pub finished_fired: bool,
 }
@@ -20,7 +17,6 @@ impl Timer {
         }
     }
 
-    /// Total elapsed time (running + paused periods combined).
     fn elapsed(&self) -> Duration {
         let live = self
             .running_since
@@ -29,7 +25,6 @@ impl Timer {
         self.elapsed_accumulated + live
     }
 
-    /// Time left on the clock. Saturates at zero — never goes negative.
     pub fn remaining(&self) -> Duration {
         self.total.saturating_sub(self.elapsed())
     }
@@ -44,10 +39,8 @@ impl Timer {
 
     pub fn toggle_pause(&mut self) {
         if let Some(started) = self.running_since.take() {
-            // Pausing: snapshot the elapsed time so we can resume from here.
             self.elapsed_accumulated += started.elapsed();
         } else {
-            // Resuming: set the anchor to now.
             self.running_since = Some(Instant::now());
         }
     }
@@ -58,17 +51,14 @@ impl Timer {
         self.finished_fired = false;
     }
 
-    /// Add seconds to the remaining time (i.e. extend the total).
     pub fn add_secs(&mut self, secs: u64) {
         self.total += Duration::from_secs(secs);
     }
 
-    /// Subtract seconds from the remaining time. Won't go below current elapsed.
     pub fn sub_secs(&mut self, secs: u64) {
         let delta = Duration::from_secs(secs);
         let elapsed = self.elapsed();
-        // Ensure total stays at least as large as what has already elapsed so
-        // remaining() can't underflow past zero.
+
         if self.total.saturating_sub(delta) > elapsed {
             self.total -= delta;
         } else {
@@ -102,7 +92,6 @@ mod tests {
         let rem1 = t.remaining();
         std::thread::sleep(Duration::from_millis(50));
         let rem2 = t.remaining();
-        // While paused, remaining must not change.
         assert_eq!(rem1, rem2);
         t.toggle_pause();
         assert!(!t.is_paused());
@@ -113,7 +102,6 @@ mod tests {
         let mut t = Timer::new(Duration::from_secs(5));
         std::thread::sleep(Duration::from_millis(100));
         t.reset();
-        // After reset, remaining should be very close to the full total.
         assert!(t.remaining() > Duration::from_millis(4800));
     }
 
@@ -134,7 +122,6 @@ mod tests {
     #[test]
     fn sub_secs_saturates_at_elapsed() {
         let mut t = Timer::new(Duration::from_secs(5));
-        // Subtracting more than remaining should not panic or go negative.
         t.sub_secs(1000);
         assert_eq!(t.remaining(), Duration::ZERO);
     }
