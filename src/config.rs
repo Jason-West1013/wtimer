@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
 
+pub const MAX_SOUND_DURATION_SECS: u64 = 3600;
+
 const DEFAULT_SOUND: &str =
     "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga";
 
@@ -164,6 +166,18 @@ impl Config {
         }
         let content = toml::to_string_pretty(self)
             .map_err(|e| format!("could not serialize config: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            fs::OpenOptions::new()
+                .write(true).create(true).truncate(true)
+                .mode(0o600)
+                .open(&path)
+                .and_then(|mut f| f.write_all(content.as_bytes()))
+                .map_err(|e| format!("could not write config: {e}"))?;
+        }
+        #[cfg(not(unix))]
         fs::write(&path, content)
             .map_err(|e| format!("could not write config: {e}"))?;
         Ok(())
@@ -178,12 +192,19 @@ impl Config {
                 self.alert.sound_enabled = parse_bool(value)?;
             }
             "sound-file" | "alert.sound-file" | "alert.sound_file" => {
+                validate_sound_file(value)?;
                 self.alert.sound_file = value.to_string();
             }
             "sound-duration" | "alert.sound-duration" | "alert.sound_duration_secs" => {
-                self.alert.sound_duration_secs = value
+                let secs = value
                     .parse::<u64>()
                     .map_err(|_| format!("'{value}' is not a valid number of seconds"))?;
+                if secs > MAX_SOUND_DURATION_SECS {
+                    return Err(format!(
+                        "sound-duration must be at most {MAX_SOUND_DURATION_SECS} seconds"
+                    ));
+                }
+                self.alert.sound_duration_secs = secs;
             }
             "notification-enabled"
             | "notify-enabled"
@@ -201,6 +222,28 @@ impl Config {
         }
         Ok(())
     }
+}
+
+fn validate_sound_file(path: &str) -> Result<(), String> {
+    if path.is_empty() {
+        return Err("sound-file path cannot be empty".into());
+    }
+    if path.contains('\0') {
+        return Err("sound-file path contains an invalid null byte".into());
+    }
+    let allowed_exts = ["oga", "ogg", "wav", "mp3", "flac"];
+    let has_valid_ext = std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| allowed_exts.contains(&e.to_lowercase().as_str()))
+        .unwrap_or(false);
+    if !has_valid_ext {
+        return Err(format!(
+            "sound-file must have a supported extension: {}",
+            allowed_exts.join(", ")
+        ));
+    }
+    Ok(())
 }
 
 fn parse_bool(s: &str) -> Result<bool, String> {

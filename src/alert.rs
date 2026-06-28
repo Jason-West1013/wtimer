@@ -1,5 +1,6 @@
 use std::{
     io::Write,
+    path::PathBuf,
     process::Command,
     thread,
     time::{Duration, Instant},
@@ -35,6 +36,7 @@ fn play_sound_for_duration(sound_file: &str, duration_secs: u64) {
                 break;
             }
 
+            // Use the full resolved path to avoid PATH hijacking at spawn time.
             let child = find_player().and_then(|p| Command::new(p).arg(&file).spawn().ok());
             let Some(mut child) = child else { break };
 
@@ -54,14 +56,14 @@ fn play_sound_for_duration(sound_file: &str, duration_secs: u64) {
     });
 }
 
-fn find_player() -> Option<&'static str> {
+/// Returns the full path of the first known audio player found on PATH,
+/// preventing PATH hijacking by using the resolved path at spawn time.
+fn find_player() -> Option<PathBuf> {
     let path_var = std::env::var("PATH").unwrap_or_default();
-    ["pw-play", "paplay", "aplay"]
-        .iter()
-        .copied()
-        .find(|&player| {
-            path_var
-                .split(':')
-                .any(|dir| std::path::Path::new(dir).join(player).is_file())
+    ["pw-play", "paplay", "aplay"].iter().find_map(|&player| {
+        path_var.split(':').find_map(|dir| {
+            let full = PathBuf::from(dir).join(player);
+            full.is_file().then_some(full)
         })
+    })
 }

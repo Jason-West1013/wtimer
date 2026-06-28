@@ -82,8 +82,8 @@ Press `s` while the timer runs to open the settings overlay. Navigate with `â†‘â
 |--------|--------|---------|
 | `color` | white, green, blue, cyan, magenta, yellow | white |
 | `sound-enabled` | true / false | true |
-| `sound-file` | path to `.oga` / `.wav` / `.ogg` | system alarm sound |
-| `sound-duration` | seconds the alarm plays | 10 |
+| `sound-file` | path to `.oga` / `.ogg` / `.wav` / `.mp3` / `.flac` | system alarm sound |
+| `sound-duration` | seconds the alarm plays (max 3600) | 10 |
 | `notification-enabled` | true / false | true |
 
 **Note:** Urgency colors (yellow at 10s, red at 5s) always override the chosen theme color so the final seconds stand out.

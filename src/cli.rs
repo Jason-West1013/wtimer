@@ -106,7 +106,9 @@ fn parse_clock(s: &str) -> Result<Duration, String> {
             if sec >= 60 {
                 return Err(format!("Seconds value {} must be 0–59.", sec));
             }
-            Ok(Duration::from_secs(m * 60 + sec))
+            let total = m.checked_mul(60).and_then(|v| v.checked_add(sec))
+                .ok_or("Duration overflow: value too large.")?;
+            Ok(Duration::from_secs(total))
         }
         3 => {
             let h = parse_u64(parts[0], "hours")?;
@@ -118,7 +120,10 @@ fn parse_clock(s: &str) -> Result<Duration, String> {
             if sec >= 60 {
                 return Err(format!("Seconds value {} must be 0–59.", sec));
             }
-            Ok(Duration::from_secs(h * 3600 + m * 60 + sec))
+            let total = h.checked_mul(3600)
+                .and_then(|v| v.checked_add(m * 60 + sec))
+                .ok_or("Duration overflow: value too large.")?;
+            Ok(Duration::from_secs(total))
         }
         _ => Err(format!("Invalid clock format '{}'. Use MM:SS or HH:MM:SS.", s)),
     }
@@ -156,17 +161,20 @@ fn parse_units(s: &str) -> Result<Duration, String> {
         })?;
         remaining = &remaining[unit.len_utf8()..];
 
-        match unit {
-            'h' => total_secs += value * 3600,
-            'm' => total_secs += value * 60,
-            's' => total_secs += value,
+        let add = match unit {
+            'h' => value.checked_mul(3600),
+            'm' => value.checked_mul(60),
+            's' => Some(value),
             other => {
                 return Err(format!(
                     "Unknown unit '{}' in '{}'. Use h, m, or s.",
                     other, s
                 ));
             }
-        }
+        };
+        total_secs = add
+            .and_then(|v| total_secs.checked_add(v))
+            .ok_or("Duration overflow: value too large.")?;
     }
 
     Ok(Duration::from_secs(total_secs))

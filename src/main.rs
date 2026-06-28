@@ -16,7 +16,7 @@ use crossterm::{
 use ratatui::{backend::CrosstermBackend, Terminal};
 
 use cli::{Command, ConfigSubcommand, USAGE};
-use config::Config;
+use config::{Config, MAX_SOUND_DURATION_SECS};
 use settings::{
     AppMode, SettingsState, ITEM_COLOR, ITEM_NOTIFY_ENABLED, ITEM_SOUND_DURATION,
     ITEM_SOUND_ENABLED, ITEM_SOUND_FILE,
@@ -212,7 +212,9 @@ fn handle_settings_key(
     if state.edit_mode {
         match code {
             KeyCode::Enter => {
-                config.alert.sound_file = state.edit_buffer.clone();
+                if !state.edit_buffer.contains('\0') && !state.edit_buffer.is_empty() {
+                    config.alert.sound_file = state.edit_buffer.clone();
+                }
                 state.edit_mode = false;
             }
             KeyCode::Esc => {
@@ -255,7 +257,10 @@ fn handle_settings_key(
 
         KeyCode::Right | KeyCode::Char('l') => match state.selected {
             ITEM_COLOR => config.colors.theme = config.colors.theme.next(),
-            ITEM_SOUND_DURATION => config.alert.sound_duration_secs += 5,
+            ITEM_SOUND_DURATION => {
+                config.alert.sound_duration_secs =
+                    config.alert.sound_duration_secs.saturating_add(5).min(MAX_SOUND_DURATION_SECS);
+            }
             ITEM_SOUND_ENABLED => config.alert.sound_enabled = !config.alert.sound_enabled,
             ITEM_NOTIFY_ENABLED => {
                 config.alert.notification_enabled = !config.alert.notification_enabled;
@@ -267,11 +272,13 @@ fn handle_settings_key(
             ITEM_COLOR => config.colors.theme = config.colors.theme.next(),
             ITEM_SOUND_ENABLED => config.alert.sound_enabled = !config.alert.sound_enabled,
             ITEM_SOUND_FILE => {
-                // Enter edit mode, pre-filling with the current path.
                 state.edit_buffer = config.alert.sound_file.clone();
                 state.edit_mode = true;
             }
-            ITEM_SOUND_DURATION => config.alert.sound_duration_secs += 5,
+            ITEM_SOUND_DURATION => {
+                config.alert.sound_duration_secs =
+                    config.alert.sound_duration_secs.saturating_add(5).min(MAX_SOUND_DURATION_SECS);
+            }
             ITEM_NOTIFY_ENABLED => {
                 config.alert.notification_enabled = !config.alert.notification_enabled;
             }
