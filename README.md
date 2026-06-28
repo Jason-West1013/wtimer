@@ -1,6 +1,6 @@
 # wtimer
 
-A terminal countdown timer built for workout rest periods.
+A simple terminal countdown timer.
 
 Big ASCII digits, keyboard controls, and an audible + desktop notification alert
 when time runs out. Fully configurable — customize colors, alerts, and alarm duration
@@ -29,8 +29,6 @@ $ wtimer 2:30
 git clone <your-repo-url>
 cd wtimer
 cargo build --release
-# Binary is at target/release/wtimer
-# Optionally copy to somewhere on your PATH:
 cp target/release/wtimer ~/.local/bin/
 ```
 
@@ -102,11 +100,7 @@ These are installed by default on most Fedora / GNOME desktops. If either is mis
 ## Development
 
 ```bash
-cargo build          # debug build
-cargo test           # run unit tests (24 tests)
-cargo build --release  # optimised release build
+cargo build
+cargo test
+cargo build --release
 ```
-
-## License
-
-MIT
