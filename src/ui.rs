@@ -27,7 +27,7 @@ pub fn draw(frame: &mut Frame, timer: &Timer, config: &Config) {
     } else if timer.is_paused() {
         " PAUSED "
     } else {
-        " Rest Timer "
+        " Timer "
     };
 
     let digit_color = if timer.is_finished() {
@@ -58,13 +58,13 @@ pub fn draw(frame: &mut Frame, timer: &Timer, config: &Config) {
         .constraints([
             Constraint::Min(0),
             Constraint::Length(digit_block_height),
-            Constraint::Length(1),
+            Constraint::Min(0),
             Constraint::Length(1),
         ])
         .split(inner);
 
     render_digits(frame, &digit_rows, v_chunks[1], digit_color, timer.is_finished());
-    render_hint(frame, v_chunks[2], timer);
+    render_hint(frame, v_chunks[3], timer);
 }
 
 fn render_digits(
